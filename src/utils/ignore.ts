@@ -11,7 +11,7 @@ export const DEFAULT_IGNORE_PATTERNS: string[] = [
   ".obsidian/workspace-mobile.json",
   ".obsidian/cache/**",
   ".obsidian/indexeddb/**",
-  ".obsidian/plugins/onsync/sync-state.json",
+  ".obsidian/plugins/onsync/**",
   "**/.DS_Store",
   "**/Thumbs.db",
   "**/desktop.ini",

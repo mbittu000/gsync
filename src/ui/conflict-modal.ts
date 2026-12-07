@@ -1,15 +1,20 @@
 import { App, Modal } from "obsidian";
-import { ConflictChoice, ConflictContext } from "../types";
+import {
+  ConflictChoice,
+  ConflictContext,
+  ConflictResolutionResult,
+} from "../types";
 
 export class ConflictModal extends Modal {
   private ctx: ConflictContext;
-  private resolvePromise: (choice: ConflictChoice) => void;
+  private resolvePromise: (result: ConflictResolutionResult) => void;
   private resolved = false;
+  private applyToAll = false;
 
   constructor(
     app: App,
     ctx: ConflictContext,
-    resolvePromise: (choice: ConflictChoice) => void
+    resolvePromise: (result: ConflictResolutionResult) => void
   ) {
     super(app);
     this.ctx = ctx;
@@ -45,6 +50,22 @@ export class ConflictModal extends Modal {
       });
     }
 
+    const applyAllLabel = contentEl.createEl("label", {
+      cls: "gvs-modal-section",
+    });
+    applyAllLabel.style.display = "flex";
+    applyAllLabel.style.alignItems = "center";
+    applyAllLabel.style.gap = "8px";
+    const applyAllCheckbox = applyAllLabel.createEl("input", {
+      type: "checkbox",
+    });
+    applyAllCheckbox.addEventListener("change", () => {
+      this.applyToAll = applyAllCheckbox.checked;
+    });
+    applyAllLabel.createSpan({
+      text: "Apply this choice to all remaining conflicts in this sync",
+    });
+
     const btnRow = contentEl.createDiv({ cls: "gvs-button-row" });
 
     const keepBothBtn = btnRow.createEl("button", {
@@ -53,7 +74,7 @@ export class ConflictModal extends Modal {
     });
     keepBothBtn.addEventListener("click", () => this.finish("both"));
 
-    if (this.ctx.isText && this.ctx.markerText) {
+    if (this.ctx.isText && this.ctx.allowMarkers !== false && this.ctx.markerText) {
       const markersBtn = btnRow.createEl("button", {
         text: "Insert Conflict Markers",
       });
@@ -70,7 +91,7 @@ export class ConflictModal extends Modal {
   private finish(choice: ConflictChoice): void {
     if (!this.resolved) {
       this.resolved = true;
-      this.resolvePromise(choice);
+      this.resolvePromise({ choice, applyToAll: this.applyToAll });
     }
     this.close();
   }
@@ -79,7 +100,7 @@ export class ConflictModal extends Modal {
     if (!this.resolved) {
       this.resolved = true;
       // Safe default: never lose data if user dismisses the modal
-      this.resolvePromise("both");
+      this.resolvePromise({ choice: "both", applyToAll: false });
     }
     this.contentEl.empty();
   }
@@ -88,7 +109,7 @@ export class ConflictModal extends Modal {
 export function promptConflictResolution(
   app: App,
   ctx: ConflictContext
-): Promise<ConflictChoice> {
+): Promise<ConflictResolutionResult> {
   return new Promise((resolve) => {
     const modal = new ConflictModal(app, ctx, resolve);
     modal.open();

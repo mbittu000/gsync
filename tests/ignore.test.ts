@@ -7,6 +7,8 @@ describe("IgnoreMatcher", () => {
     expect(matcher.isIgnored(".obsidian/workspace.json")).toBe(true);
     expect(matcher.isIgnored(".obsidian/workspace-mobile.json")).toBe(true);
     expect(matcher.isIgnored(".obsidian/cache/file.json")).toBe(true);
+    expect(matcher.isIgnored(".obsidian/plugins/onsync/data.json")).toBe(true);
+    expect(matcher.isIgnored(".obsidian/plugins/onsync/main.js")).toBe(true);
     expect(matcher.isIgnored(".git/HEAD")).toBe(true);
     expect(matcher.isIgnored(".DS_Store")).toBe(true);
 

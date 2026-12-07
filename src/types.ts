@@ -89,9 +89,15 @@ export interface SyncAction {
 
 export type ConflictChoice = "local" | "remote" | "both" | "markers";
 
+export interface ConflictResolutionResult {
+  choice: ConflictChoice;
+  applyToAll?: boolean;
+}
+
 export interface ConflictContext {
   path: string;
   isText: boolean;
+  allowMarkers?: boolean;
   localText?: string;
   remoteText?: string;
   markerText?: string;

@@ -6,6 +6,7 @@ import {
 import {
   ConflictChoice,
   ConflictContext,
+  ConflictResolutionResult,
   PluginSettings,
   RemoteTreeEntry,
   SyncAction,
@@ -20,6 +21,7 @@ import {
   utf8Encode,
 } from "../utils/hash";
 import { IgnoreMatcher } from "../utils/ignore";
+import { tryMergeJson } from "./json-merge";
 import { threeWayMerge } from "./merge";
 import { planSync } from "./planner";
 import {
@@ -30,7 +32,9 @@ import {
   VaultFileAdapter,
 } from "./vault-scanner";
 
-export type ConflictResolver = (ctx: ConflictContext) => Promise<ConflictChoice>;
+export type ConflictResolver = (
+  ctx: ConflictContext
+) => Promise<ConflictChoice | ConflictResolutionResult>;
 
 export interface SyncEngineCallbacks {
   onProgress?: (message: string) => void;
@@ -220,16 +224,18 @@ export class SyncEngine {
       }
 
       // 3. Resolve merges and conflicts
+      let bulkConflictChoice: ConflictChoice | null = null;
       for (const action of mergeOrConflictActions) {
         this.callbacks.onProgress?.(`Resolving ${action.path}...`);
-        await this.handleMergeOrConflict(
+        bulkConflictChoice = await this.handleMergeOrConflict(
           owner,
           repo,
           action,
           settings,
           treeUpdates,
           nextFiles,
-          summary
+          summary,
+          bulkConflictChoice
         );
       }
 
@@ -315,14 +321,16 @@ export class SyncEngine {
     settings: PluginSettings,
     treeUpdates: TreeUpdateEntry[],
     nextFiles: Record<string, { gitSha: string; mtime: number; size: number }>,
-    summary: SyncSummary
-  ): Promise<void> {
-    if (!action.remoteSha) return;
+    summary: SyncSummary,
+    bulkChoice: ConflictChoice | null
+  ): Promise<ConflictChoice | null> {
+    if (!action.remoteSha) return bulkChoice;
 
     const localBuf = await this.adapter.readBinary(action.path);
     const localBytes = new Uint8Array(localBuf);
     const remoteBytes = await this.client.getBlob(owner, repo, action.remoteSha);
     const textFile = isTextFile(action.path);
+    const isJson = action.path.toLowerCase().endsWith(".json");
 
     if (textFile && action.type === "merge") {
       const localText = utf8Decode(localBytes);
@@ -331,16 +339,42 @@ export class SyncEngine {
         ? utf8Decode(await this.client.getBlob(owner, repo, action.baseSha))
         : "";
 
-      const mergeResult = threeWayMerge(
-        baseText,
-        localText,
-        remoteText,
-        settings.deviceName,
-        "GitHub"
-      );
+      let hasConflict = false;
+      let mergedText = "";
+      let markerText: string | undefined;
 
-      if (!mergeResult.hasConflict) {
-        const mergedBytes = utf8Encode(mergeResult.mergedText);
+      if (isJson) {
+        const jsonRes = tryMergeJson(baseText, localText, remoteText);
+        if (jsonRes.handled && !jsonRes.hasConflict) {
+          mergedText = jsonRes.mergedText;
+        } else if (jsonRes.handled) {
+          hasConflict = true;
+        } else {
+          const fallback = threeWayMerge(
+            baseText,
+            localText,
+            remoteText,
+            settings.deviceName,
+            "GitHub"
+          );
+          hasConflict = fallback.hasConflict;
+          mergedText = fallback.mergedText;
+        }
+      } else {
+        const mergeResult = threeWayMerge(
+          baseText,
+          localText,
+          remoteText,
+          settings.deviceName,
+          "GitHub"
+        );
+        hasConflict = mergeResult.hasConflict;
+        mergedText = mergeResult.mergedText;
+        markerText = mergeResult.mergedText;
+      }
+
+      if (!hasConflict) {
+        const mergedBytes = utf8Encode(mergedText);
         await ensureParentDirs(this.adapter, action.path);
         await this.adapter.writeBinary(action.path, toArrayBuffer(mergedBytes));
         const blobSha = await this.client.createBlob(owner, repo, mergedBytes);
@@ -358,23 +392,28 @@ export class SyncEngine {
         };
         summary.merged++;
         markConfigFlags(action.path, summary);
-        return;
+        return bulkChoice;
       }
 
-      // Overlapping conflict in text file
-      const choice = await this.chooseConflictResolution(
+      // Overlapping conflict in text/JSON file
+      const resolution = await this.chooseConflictResolution(
         settings,
         {
           path: action.path,
           isText: true,
+          allowMarkers: !isJson,
           localText,
           remoteText,
-          markerText: mergeResult.mergedText,
+          markerText,
           localSize: localBytes.byteLength,
           remoteSize: remoteBytes.byteLength,
           localMtime: action.localMtime ?? Date.now(),
-        }
+        },
+        bulkChoice
       );
+
+      const chosen =
+        resolution.choice === "markers" && isJson ? "both" : resolution.choice;
 
       await this.applyConflictChoice(
         owner,
@@ -383,26 +422,31 @@ export class SyncEngine {
         action.remoteSha,
         localBytes,
         remoteBytes,
-        mergeResult.mergedText,
-        choice,
+        markerText,
+        chosen,
         settings.deviceName,
         treeUpdates,
         nextFiles,
         summary
       );
-      return;
+      return resolution.applyToAll ? chosen : bulkChoice;
     }
 
     // Binary or non-mergeable conflict
-    const choice = await this.chooseConflictResolution(settings, {
-      path: action.path,
-      isText: textFile,
-      localText: textFile ? utf8Decode(localBytes) : undefined,
-      remoteText: textFile ? utf8Decode(remoteBytes) : undefined,
-      localSize: localBytes.byteLength,
-      remoteSize: remoteBytes.byteLength,
-      localMtime: action.localMtime ?? Date.now(),
-    });
+    const resolution = await this.chooseConflictResolution(
+      settings,
+      {
+        path: action.path,
+        isText: textFile,
+        allowMarkers: !isJson,
+        localText: textFile ? utf8Decode(localBytes) : undefined,
+        remoteText: textFile ? utf8Decode(remoteBytes) : undefined,
+        localSize: localBytes.byteLength,
+        remoteSize: remoteBytes.byteLength,
+        localMtime: action.localMtime ?? Date.now(),
+      },
+      bulkChoice
+    );
 
     await this.applyConflictChoice(
       owner,
@@ -412,22 +456,28 @@ export class SyncEngine {
       localBytes,
       remoteBytes,
       undefined,
-      choice,
+      resolution.choice,
       settings.deviceName,
       treeUpdates,
       nextFiles,
       summary
     );
+    return resolution.applyToAll ? resolution.choice : bulkChoice;
   }
 
   private async chooseConflictResolution(
     settings: PluginSettings,
-    ctx: ConflictContext
-  ): Promise<ConflictChoice> {
-    if (settings.conflictStrategy === "conflict-copy") {
-      return "both";
+    ctx: ConflictContext,
+    bulkChoice: ConflictChoice | null
+  ): Promise<ConflictResolutionResult> {
+    if (bulkChoice) {
+      return { choice: bulkChoice, applyToAll: true };
     }
-    return this.callbacks.resolveConflict(ctx);
+    if (settings.conflictStrategy === "conflict-copy") {
+      return { choice: "both" };
+    }
+    const res = await this.callbacks.resolveConflict(ctx);
+    return typeof res === "string" ? { choice: res } : res;
   }
 
   private async applyConflictChoice(
