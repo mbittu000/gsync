@@ -89,8 +89,8 @@ This builds `main.js` and generates **`dist/onsync.zip`** containing `onsync/mai
 
 By default, **onsync** always excludes:
 - `.git/**`
-- `.obsidian/workspace.json`
-- `.obsidian/workspace-mobile.json`
+- `.obsidian/workspace*.json` (`workspace.json`, `workspace-mobile.json`, `workspaces.json`)
+- `.obsidian/appearance.json` (keeps per-device theme/font/zoom selection separate while still syncing `.obsidian/themes/` and `.obsidian/snippets/`)
 - `.obsidian/cache/**`
 - `.obsidian/indexeddb/**`
 - `.obsidian/plugins/onsync/sync-state.json`

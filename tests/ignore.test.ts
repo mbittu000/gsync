@@ -6,6 +6,8 @@ describe("IgnoreMatcher", () => {
     const matcher = new IgnoreMatcher([], true);
     expect(matcher.isIgnored(".obsidian/workspace.json")).toBe(true);
     expect(matcher.isIgnored(".obsidian/workspace-mobile.json")).toBe(true);
+    expect(matcher.isIgnored(".obsidian/workspaces.json")).toBe(true);
+    expect(matcher.isIgnored(".obsidian/appearance.json")).toBe(true);
     expect(matcher.isIgnored(".obsidian/cache/file.json")).toBe(true);
     expect(matcher.isIgnored(".obsidian/plugins/onsync/data.json")).toBe(true);
     expect(matcher.isIgnored(".obsidian/plugins/onsync/main.js")).toBe(true);

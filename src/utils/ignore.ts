@@ -7,8 +7,8 @@
 export const DEFAULT_IGNORE_PATTERNS: string[] = [
   ".git/**",
   ".git",
-  ".obsidian/workspace.json",
-  ".obsidian/workspace-mobile.json",
+  ".obsidian/workspace*.json",
+  ".obsidian/appearance.json",
   ".obsidian/cache/**",
   ".obsidian/indexeddb/**",
   ".obsidian/plugins/onsync/**",
