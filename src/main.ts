@@ -15,6 +15,7 @@ import { GitHubSyncSettingTab } from "./ui/settings-tab";
 import { SyncStatusModal } from "./ui/status-modal";
 
 const MANIFEST_STORAGE_KEY = "onsync-manifest-v1";
+const FALLBACK_TOKEN_KEY = "onsync-token-fallback-v1";
 
 export default class GitHubVaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -125,17 +126,33 @@ export default class GitHubVaultSyncPlugin extends Plugin {
     this.clearTimers();
   }
 
+  hasNativeSecretStorage(): boolean {
+    const ss = (this.app as unknown as { secretStorage?: { getSecret?: unknown } })
+      .secretStorage;
+    return Boolean(ss && typeof ss.getSecret === "function");
+  }
+
   getTokenFromSecretStorage(): string | null {
-    const secretName = this.settings.tokenSecretName;
-    if (!secretName) return null;
-    return this.app.secretStorage.getSecret(secretName);
+    if (this.hasNativeSecretStorage()) {
+      const secretName = this.settings.tokenSecretName;
+      if (!secretName) return null;
+      return this.app.secretStorage.getSecret(secretName);
+    }
+    const localToken = this.readDeviceStorage(FALLBACK_TOKEN_KEY);
+    return localToken || null;
+  }
+
+  setFallbackToken(token: string): void {
+    this.writeDeviceStorage(FALLBACK_TOKEN_KEY, token.trim() || null);
+  }
+
+  getFallbackToken(): string {
+    return this.readDeviceStorage(FALLBACK_TOKEN_KEY) ?? "";
   }
 
   isConfigured(): boolean {
     return Boolean(
-      this.settings.tokenSecretName &&
-        this.settings.repo.includes("/") &&
-        this.getTokenFromSecretStorage()
+      this.settings.repo.includes("/") && this.getTokenFromSecretStorage()
     );
   }
 
@@ -154,9 +171,45 @@ export default class GitHubVaultSyncPlugin extends Plugin {
     await this.saveData(this.settings);
   }
 
+  private readDeviceStorage(key: string): string | null {
+    try {
+      const appAny = this.app as unknown as {
+        loadLocalStorage?: (k: string) => unknown;
+      };
+      if (typeof appAny.loadLocalStorage === "function") {
+        const val = appAny.loadLocalStorage(key);
+        return typeof val === "string" ? val : null;
+      }
+      const vaultKey = `${this.app.vault.getName()}:${key}`;
+      return window.localStorage.getItem(vaultKey);
+    } catch {
+      return null;
+    }
+  }
+
+  private writeDeviceStorage(key: string, value: string | null): void {
+    try {
+      const appAny = this.app as unknown as {
+        saveLocalStorage?: (k: string, v: unknown) => void;
+      };
+      if (typeof appAny.saveLocalStorage === "function") {
+        appAny.saveLocalStorage(key, value);
+        return;
+      }
+      const vaultKey = `${this.app.vault.getName()}:${key}`;
+      if (value === null) {
+        window.localStorage.removeItem(vaultKey);
+      } else {
+        window.localStorage.setItem(vaultKey, value);
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
   private loadManifestState(): void {
     try {
-      const raw = this.app.loadLocalStorage(MANIFEST_STORAGE_KEY);
+      const raw = this.readDeviceStorage(MANIFEST_STORAGE_KEY);
       if (typeof raw === "string" && raw.length > 0) {
         const parsed = JSON.parse(raw) as SyncManifest;
         if (parsed && typeof parsed === "object" && parsed.files) {
@@ -171,7 +224,7 @@ export default class GitHubVaultSyncPlugin extends Plugin {
   }
 
   private saveManifestState(): void {
-    this.app.saveLocalStorage(
+    this.writeDeviceStorage(
       MANIFEST_STORAGE_KEY,
       JSON.stringify(this.manifestState)
     );

@@ -36,26 +36,52 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
       Boolean(this.plugin.settings.accountLogin)
     );
 
-    // 2. Obsidian SecretStorage Token Selector
-    const tokenSetting = new Setting(containerEl)
-      .setName("GitHub token secret")
-      .setDesc(
-        "Select an Obsidian Secret containing your GitHub Personal Access Token (repo scope). The raw token is never saved in plugin settings."
-      );
+    // 2. Obsidian SecretStorage Token Selector (with fallback for Obsidian < 1.11.4)
+    const canUseSecretComponent =
+      typeof SecretComponent === "function" &&
+      this.plugin.hasNativeSecretStorage();
 
-    const secretComp = new SecretComponent(this.app, tokenSetting.controlEl);
-    secretComp
-      .setValue(this.plugin.settings.tokenSecretName)
-      .onChange(async (value) => {
-        this.plugin.settings.tokenSecretName = value ?? "";
-        this.cachedRepos = null;
-        await this.plugin.saveSettings();
-        await this.fetchAndDisplayAccount(true);
-      });
+    if (canUseSecretComponent) {
+      const tokenSetting = new Setting(containerEl)
+        .setName("GitHub token secret")
+        .setDesc(
+          "Select an Obsidian Secret containing your GitHub Personal Access Token (repo scope). The raw token is never saved in plugin settings."
+        );
 
-    // Auto-fetch account on settings open if a secret is already configured
-    if (this.plugin.settings.tokenSecretName) {
-      void this.fetchAndDisplayAccount(false);
+      const secretComp = new SecretComponent(this.app, tokenSetting.controlEl);
+      secretComp
+        .setValue(this.plugin.settings.tokenSecretName)
+        .onChange(async (value) => {
+          this.plugin.settings.tokenSecretName = value ?? "";
+          this.cachedRepos = null;
+          await this.plugin.saveSettings();
+          await this.fetchAndDisplayAccount(true);
+        });
+
+      if (this.plugin.settings.tokenSecretName) {
+        void this.fetchAndDisplayAccount(false);
+      }
+    } else {
+      new Setting(containerEl)
+        .setName("GitHub Personal Access Token")
+        .setDesc(
+          "Obsidian SecretStorage (v1.11.4+) is unavailable on this version. Token is stored locally on this device only (never in data.json)."
+        )
+        .addText((text) => {
+          text.inputEl.type = "password";
+          text
+            .setPlaceholder("ghp_... or github_pat_...")
+            .setValue(this.plugin.getFallbackToken())
+            .onChange(async (value) => {
+              this.plugin.setFallbackToken(value);
+              this.cachedRepos = null;
+              await this.fetchAndDisplayAccount(false);
+            });
+        });
+
+      if (this.plugin.getFallbackToken()) {
+        void this.fetchAndDisplayAccount(false);
+      }
     }
 
     // 3. Repository with Auto-Suggest
@@ -254,11 +280,11 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
   }
 
   private async fetchAndDisplayAccount(notifyOnSuccess: boolean): Promise<void> {
-    if (!this.plugin.settings.tokenSecretName) {
+    if (!this.plugin.getTokenFromSecretStorage()) {
       this.plugin.settings.accountLogin = "";
       await this.plugin.saveSettings();
       this.renderAccountBadgeText(
-        "Select a GitHub token secret below to connect",
+        "Configure your GitHub token below to connect",
         false
       );
       return;
