@@ -28,7 +28,7 @@ export class SyncStatusModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
 
-    contentEl.createEl("h2", { text: "gsync Status" });
+    contentEl.createEl("h2", { text: "onsync Status" });
 
     const grid = contentEl.createDiv({ cls: "gvs-status-grid" });
     this.addRow(grid, "Status", this.state.toUpperCase());

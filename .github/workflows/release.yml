@@ -1,4 +1,4 @@
-name: Release gsync
+name: Release onsync
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/gsync.zip
+            dist/onsync.zip
             main.js
             manifest.json
             styles.css

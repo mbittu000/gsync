@@ -4,7 +4,7 @@ import zlib from "node:zlib";
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "dist");
-const OUT_ZIP = path.join(OUT_DIR, "gsync.zip");
+const OUT_ZIP = path.join(OUT_DIR, "onsync.zip");
 const FILES = ["main.js", "manifest.json", "styles.css"];
 
 for (const file of FILES) {
@@ -42,7 +42,7 @@ for (const file of FILES) {
   const raw = fs.readFileSync(path.join(ROOT, file));
   const compressed = zlib.deflateRawSync(raw);
   const crc = crc32(raw);
-  const entryName = Buffer.from(`gsync/${file}`, "utf8");
+  const entryName = Buffer.from(`onsync/${file}`, "utf8");
 
   const localHeader = Buffer.alloc(30);
   localHeader.writeUInt32LE(0x04034b50, 0); // Local file header signature

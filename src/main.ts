@@ -14,7 +14,7 @@ import { FileHistoryModal } from "./ui/history-modal";
 import { GitHubSyncSettingTab } from "./ui/settings-tab";
 import { SyncStatusModal } from "./ui/status-modal";
 
-const MANIFEST_STORAGE_KEY = "gsync-manifest-v1";
+const MANIFEST_STORAGE_KEY = "onsync-manifest-v1";
 
 export default class GitHubVaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -52,7 +52,7 @@ export default class GitHubVaultSyncPlugin extends Plugin {
     this.statusBarEl.addEventListener("click", () => this.openStatusModal());
 
     // Ribbon button (works on Android & Desktop)
-    this.addRibbonIcon("refresh-cw", "gsync: Sync now", () => {
+    this.addRibbonIcon("refresh-cw", "onsync: Sync now", () => {
       void this.triggerSync("bidirectional", true);
     });
 
@@ -218,7 +218,7 @@ export default class GitHubVaultSyncPlugin extends Plugin {
     if (!this.isConfigured()) {
       if (showNotice) {
         new Notice(
-          "gsync: Please select your token secret and repository in settings."
+          "onsync: Please select your token secret and repository in settings."
         );
       }
       return;
@@ -311,7 +311,7 @@ export default class GitHubVaultSyncPlugin extends Plugin {
 
   private openActiveFileHistory(): void {
     if (!this.isConfigured()) {
-      new Notice("Configure gsync in settings first.");
+      new Notice("Configure onsync in settings first.");
       return;
     }
     const active = this.app.workspace.getActiveFile();

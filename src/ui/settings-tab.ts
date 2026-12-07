@@ -25,7 +25,7 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", { text: "gsync" });
+    containerEl.createEl("h2", { text: "onsync" });
 
     // 1. Account Status Badge (auto-fetched from token)
     this.accountBadgeEl = containerEl.createDiv({ cls: "gvs-account-badge" });
@@ -301,7 +301,7 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
     const path = ".syncignore";
     if (!(await this.app.vault.adapter.exists(path))) {
       const starter = [
-        "# Custom exclusions for gsync (gitignore syntax)",
+        "# Custom exclusions for onsync (gitignore syntax)",
         "# .obsidian/workspace.json and .obsidian/workspace-mobile.json are already excluded.",
         "*.tmp",
         "",
