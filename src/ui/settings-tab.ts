@@ -7,6 +7,7 @@ import {
   TFile,
 } from "obsidian";
 import { GitHubRepoSummary, parseOwnerRepo } from "../github/client";
+import { UPDATE_REPO } from "../github/updater";
 import type GitHubVaultSyncPlugin from "../main";
 import { ConflictStrategy } from "../types";
 import { BranchSuggestModal, RepoSuggestModal } from "./suggest-modals";
@@ -290,6 +291,29 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
         btn.setButtonText("Edit .syncignore").onClick(async () => {
           await this.openOrCreateSyncIgnore();
         })
+      );
+
+    containerEl.createEl("h3", { text: "Plugin Updates" });
+
+    new Setting(containerEl)
+      .setName(`Update onsync (current: v${this.plugin.manifest.version})`)
+      .setDesc(
+        `Check github.com/${UPDATE_REPO} for a newer version and install it automatically without manual unzipping.`
+      )
+      .addButton((btn) =>
+        btn
+          .setButtonText("Check & update")
+          .setCta()
+          .onClick(async () => {
+            btn.setDisabled(true);
+            btn.setButtonText("Checking...");
+            try {
+              await this.plugin.checkAndInstallUpdate(false);
+            } finally {
+              btn.setDisabled(false);
+              btn.setButtonText("Check & update");
+            }
+          })
       );
   }
 

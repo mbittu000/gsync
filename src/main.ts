@@ -1,5 +1,9 @@
 import { Notice, Platform, Plugin, TAbstractFile } from "obsidian";
 import { GitHubClient } from "./github/client";
+import {
+  checkForPluginUpdate,
+  downloadPluginFiles,
+} from "./github/updater";
 import { SyncEngine } from "./sync/engine";
 import {
   DEFAULT_SETTINGS,
@@ -105,6 +109,14 @@ export default class GitHubVaultSyncPlugin extends Plugin {
       id: "view-active-file-history",
       name: "View active file history (GitHub)",
       callback: () => this.openActiveFileHistory(),
+    });
+
+    this.addCommand({
+      id: "check-for-update",
+      name: "Check for plugin update",
+      callback: () => {
+        void this.checkAndInstallUpdate(false);
+      },
     });
 
     // Debounced auto-sync on vault edits
@@ -384,5 +396,66 @@ export default class GitHubVaultSyncPlugin extends Plugin {
       this.settings.branch || "main",
       active.path
     ).open();
+  }
+
+  async checkAndInstallUpdate(silentIfUpToDate = false): Promise<void> {
+    try {
+      const check = await checkForPluginUpdate(this.manifest.version);
+      if (!check.hasUpdate) {
+        if (!silentIfUpToDate) {
+          new Notice(`onsync is up to date (v${check.currentVersion}).`);
+        }
+        return;
+      }
+
+      new Notice(
+        `Updating onsync from v${check.currentVersion} to v${check.latestVersion}...`
+      );
+      const files = await downloadPluginFiles(check.assetUrls);
+      const pluginDir = this.manifest.dir ?? ".obsidian/plugins/onsync";
+      const adapter = this.app.vault.adapter;
+      if (!(await adapter.exists(pluginDir))) {
+        await adapter.mkdir(pluginDir);
+      }
+
+      await Promise.all([
+        adapter.writeBinary(`${pluginDir}/manifest.json`, files.manifest),
+        adapter.writeBinary(`${pluginDir}/main.js`, files.mainJs),
+        adapter.writeBinary(`${pluginDir}/styles.css`, files.stylesCss),
+      ]);
+
+      new Notice(
+        `onsync updated to v${check.latestVersion}! Reloading plugin...`,
+        6000
+      );
+
+      const pluginsManager = (
+        this.app as unknown as {
+          plugins?: {
+            disablePlugin?: (id: string) => Promise<void>;
+            enablePlugin?: (id: string) => Promise<void>;
+          };
+        }
+      ).plugins;
+
+      if (
+        pluginsManager &&
+        typeof pluginsManager.disablePlugin === "function" &&
+        typeof pluginsManager.enablePlugin === "function"
+      ) {
+        const pluginId = this.manifest.id;
+        window.setTimeout(async () => {
+          try {
+            await pluginsManager.disablePlugin!(pluginId);
+            await pluginsManager.enablePlugin!(pluginId);
+          } catch {
+            new Notice("Please restart Obsidian to finish loading the update.");
+          }
+        }, 250);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`onsync update failed: ${msg}`, 8000);
+    }
   }
 }

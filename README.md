@@ -82,6 +82,15 @@ This builds `main.js` and generates **`dist/onsync.zip`** containing `onsync/mai
   - `onsync: Force pull from GitHub (overwrite local changes)`
   - `onsync: View sync status`
   - `onsync: View active file history (GitHub)` — browse GitHub commit history for the current note and restore any previous version.
+  - `onsync: Check for plugin update` — check `github.com/mbittu000/gsync` and update **onsync** in-place without manual unzipping.
+
+---
+
+## Updating onsync
+
+Once **onsync** is installed, you don't need to manually download or unzip future updates:
+- Open **Settings → onsync → Plugin Updates** and click **Check & update**, or run **`onsync: Check for plugin update`** from the Command Palette.
+- It automatically fetches the latest `main.js`, `manifest.json`, and `styles.css` from [`mbittu000/gsync`](https://github.com/mbittu000/gsync) and reloads the plugin.
 
 ---
 
