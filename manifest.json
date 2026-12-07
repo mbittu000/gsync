@@ -1,0 +1,9 @@
+{
+  "id": "gsync",
+  "name": "gsync",
+  "version": "1.0.0",
+  "minAppVersion": "1.11.4",
+  "description": "Sync notes, templates, attachments, plugins, themes, snippets, and settings across PC and Android via GitHub REST API.",
+  "author": "User",
+  "isDesktopOnly": false
+}
