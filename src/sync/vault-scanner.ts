@@ -14,6 +14,10 @@ export interface VaultFileAdapter {
   mkdir(normalizedPath: string): Promise<void>;
 }
 
+export interface VaultFileIndex {
+  getFiles(): Array<{ path: string; stat: { mtime: number; size: number } }>;
+}
+
 const MAX_SYNC_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 
 export async function readSyncIgnore(
@@ -33,12 +37,80 @@ export async function readSyncIgnore(
 export async function scanVaultFiles(
   adapter: VaultFileAdapter,
   ignore: IgnoreMatcher,
-  previousManifest?: SyncManifest
+  previousManifest?: SyncManifest,
+  vaultIndex?: VaultFileIndex
 ): Promise<{ files: Map<string, LocalFileEntry>; skippedLargeFiles: string[] }> {
   const files = new Map<string, LocalFileEntry>();
   const skippedLargeFiles: string[] = [];
-  const queue: string[] = [""];
 
+  const addFile = async (
+    rawPath: string,
+    knownStat?: { mtime: number; size: number }
+  ): Promise<void> => {
+    const normPath = normalizePath(rawPath);
+    if (!normPath || ignore.isIgnored(normPath)) {
+      return;
+    }
+
+    let mtime = knownStat?.mtime;
+    let size = knownStat?.size;
+    if (mtime === undefined || size === undefined) {
+      const st = await adapter.stat(normPath);
+      if (!st || st.type !== "file") return;
+      mtime = st.mtime;
+      size = st.size;
+    }
+
+    if (size > MAX_SYNC_FILE_BYTES) {
+      skippedLargeFiles.push(normPath);
+      return;
+    }
+
+    const cached = previousManifest?.files[normPath];
+    if (cached && cached.mtime === mtime && cached.size === size) {
+      files.set(normPath, {
+        path: normPath,
+        gitSha: cached.gitSha,
+        mtime,
+        size,
+      });
+      return;
+    }
+
+    const buf = await adapter.readBinary(normPath);
+    const bytes = new Uint8Array(buf);
+    const gitSha = await computeGitBlobSha(bytes);
+    files.set(normPath, {
+      path: normPath,
+      gitSha,
+      mtime,
+      size,
+    });
+  };
+
+  if (vaultIndex) {
+    // Use Obsidian's native file index for all notes, templates, and attachments
+    for (const f of vaultIndex.getFiles()) {
+      await addFile(f.path, f.stat);
+    }
+    // Also scan .obsidian/ config, plugins, themes, and snippets
+    if (await adapter.exists(".obsidian")) {
+      await scanFolderRecursive(adapter, ".obsidian", ignore, addFile);
+    }
+  } else {
+    await scanFolderRecursive(adapter, "", ignore, addFile);
+  }
+
+  return { files, skippedLargeFiles };
+}
+
+async function scanFolderRecursive(
+  adapter: VaultFileAdapter,
+  startFolder: string,
+  ignore: IgnoreMatcher,
+  onFile: (path: string) => Promise<void>
+): Promise<void> {
+  const queue: string[] = [startFolder];
   while (queue.length > 0) {
     const folder = queue.shift()!;
     let listed: { files: string[]; folders: string[] };
@@ -57,43 +129,9 @@ export async function scanVaultFiles(
     }
 
     for (const filePath of listed.files) {
-      const normPath = normalizePath(filePath);
-      if (!normPath || ignore.isIgnored(normPath)) {
-        continue;
-      }
-
-      const st = await adapter.stat(normPath);
-      if (!st || st.type !== "file") continue;
-
-      if (st.size > MAX_SYNC_FILE_BYTES) {
-        skippedLargeFiles.push(normPath);
-        continue;
-      }
-
-      const cached = previousManifest?.files[normPath];
-      if (cached && cached.mtime === st.mtime && cached.size === st.size) {
-        files.set(normPath, {
-          path: normPath,
-          gitSha: cached.gitSha,
-          mtime: st.mtime,
-          size: st.size,
-        });
-        continue;
-      }
-
-      const buf = await adapter.readBinary(normPath);
-      const bytes = new Uint8Array(buf);
-      const gitSha = await computeGitBlobSha(bytes);
-      files.set(normPath, {
-        path: normPath,
-        gitSha,
-        mtime: st.mtime,
-        size: st.size,
-      });
+      await onFile(filePath);
     }
   }
-
-  return { files, skippedLargeFiles };
 }
 
 export async function ensureParentDirs(

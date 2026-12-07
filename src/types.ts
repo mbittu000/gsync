@@ -19,6 +19,8 @@ export interface PluginSettings {
   debounceSeconds: number;
   /** Sync .obsidian/ plugins, themes, snippets, templates, and settings. */
   syncObsidianConfig: boolean;
+  /** Delete local files if they were deleted on GitHub (off by default to protect local files). */
+  deleteLocalOnRemoteDelete: boolean;
   /** How to resolve simultaneous local + remote edits. */
   conflictStrategy: ConflictStrategy;
   /** Friendly device identifier used in commit messages and conflict copies. */
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   autoSyncIntervalMinutes: 5,
   debounceSeconds: 15,
   syncObsidianConfig: true,
+  deleteLocalOnRemoteDelete: false,
   conflictStrategy: "smart-merge-modal",
   deviceName: "Obsidian",
 };

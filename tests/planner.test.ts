@@ -41,7 +41,9 @@ describe("planSync", () => {
       ["new-remote.md", { path: "new-remote.md", sha: "s9", type: "blob" }],
     ]);
 
-    const actions = planSync(manifest, local, remote, ignore, "bidirectional");
+    const actions = planSync(manifest, local, remote, ignore, "bidirectional", {
+      deleteLocalOnRemoteDelete: true,
+    });
     const byPath = Object.fromEntries(actions.map((a) => [a.path, a.type]));
 
     expect(byPath["unchanged.md"]).toBeUndefined();
@@ -78,5 +80,28 @@ describe("planSync", () => {
       "delete_local:local-only.md",
       "pull:remote-only.md",
     ]);
+  });
+
+  it("never overwrites or deletes local changes by default on first sync or remote delete", () => {
+    const manifest: SyncManifest = {
+      lastRemoteCommitSha: "c1",
+      lastSyncTime: 1000,
+      files: {
+        "deleted-remote.md": { gitSha: "s1", mtime: 1, size: 10 },
+      },
+    };
+    const local = new Map<string, LocalFileEntry>([
+      ["deleted-remote.md", { path: "deleted-remote.md", gitSha: "s1", mtime: 1, size: 10 }],
+      ["both-new.md", { path: "both-new.md", gitSha: "loc1", mtime: 2, size: 10 }],
+    ]);
+    const remote = new Map<string, RemoteTreeEntry>([
+      ["both-new.md", { path: "both-new.md", sha: "rem1", type: "blob" }],
+    ]);
+
+    const bidir = planSync(manifest, local, remote, ignore, "bidirectional");
+    expect(bidir.map((a) => `${a.type}:${a.path}`)).toEqual(["merge:both-new.md"]);
+
+    const pullOnly = planSync(manifest, local, remote, ignore, "pull_only");
+    expect(pullOnly.map((a) => `${a.type}:${a.path}`)).toEqual(["merge:both-new.md"]);
   });
 });

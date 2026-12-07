@@ -36,10 +36,15 @@ export default class GitHubVaultSyncPlugin extends Plugin {
     this.loadManifestState();
 
     this.client = new GitHubClient(() => this.getTokenFromSecretStorage());
-    this.engine = new SyncEngine(this.app.vault.adapter, this.client, {
-      onProgress: (msg) => this.updateStatusBar("syncing", msg),
-      resolveConflict: (ctx) => promptConflictResolution(this.app, ctx),
-    });
+    this.engine = new SyncEngine(
+      this.app.vault.adapter,
+      this.client,
+      {
+        onProgress: (msg) => this.updateStatusBar("syncing", msg),
+        resolveConflict: (ctx) => promptConflictResolution(this.app, ctx),
+      },
+      this.app.vault
+    );
 
     this.addSettingTab(new GitHubSyncSettingTab(this.app, this));
 

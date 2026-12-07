@@ -8,6 +8,10 @@ import {
 import { isTextFile } from "../utils/hash";
 import { IgnoreMatcher } from "../utils/ignore";
 
+export interface PlanOptions {
+  deleteLocalOnRemoteDelete?: boolean;
+}
+
 /**
  * Pure 3-way sync planner comparing:
  *  - base: last synced manifest
@@ -19,8 +23,10 @@ export function planSync(
   localFiles: Map<string, LocalFileEntry>,
   remoteEntries: Map<string, RemoteTreeEntry>,
   ignore: IgnoreMatcher,
-  mode: SyncMode
+  mode: SyncMode,
+  options: PlanOptions = {}
 ): SyncAction[] {
+  const deleteLocalOnRemoteDelete = Boolean(options.deleteLocalOnRemoteDelete);
   const allPaths = new Set<string>();
   for (const p of Object.keys(manifest.files)) allPaths.add(p);
   for (const p of localFiles.keys()) allPaths.add(p);
@@ -58,9 +64,11 @@ export function planSync(
           actions.push({ type: "pull", path, remoteSha, baseSha });
         }
       } else if (remote && local && localSha !== remoteSha) {
-        if (!baseSha || localSha === baseSha) {
+        if (baseSha && localSha === baseSha) {
+          // Local untouched since last sync -> safe to pull remote update
           actions.push({ type: "pull", path, remoteSha, baseSha });
-        } else if (remoteSha !== baseSha) {
+        } else {
+          // Local was also modified or has no common base -> never overwrite blindly
           actions.push({
             type: isTextFile(path) ? "merge" : "conflict",
             path,
@@ -70,7 +78,13 @@ export function planSync(
             localMtime: local.mtime,
           });
         }
-      } else if (!remote && local && baseSha && localSha === baseSha) {
+      } else if (
+        deleteLocalOnRemoteDelete &&
+        !remote &&
+        local &&
+        baseSha &&
+        localSha === baseSha
+      ) {
         actions.push({ type: "delete_local", path, localSha, baseSha });
       }
       continue;
@@ -136,7 +150,9 @@ export function planSync(
         });
       } else if (localSha === baseSha) {
         // Deleted remotely, untouched locally
-        actions.push({ type: "delete_local", path, localSha, baseSha });
+        if (deleteLocalOnRemoteDelete) {
+          actions.push({ type: "delete_local", path, localSha, baseSha });
+        }
       } else {
         // Modified locally, deleted remotely -> keep local by pushing (no data loss)
         actions.push({

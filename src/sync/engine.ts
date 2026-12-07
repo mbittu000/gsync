@@ -30,6 +30,7 @@ import {
   scanVaultFiles,
   toArrayBuffer,
   VaultFileAdapter,
+  VaultFileIndex,
 } from "./vault-scanner";
 
 export type ConflictResolver = (
@@ -47,16 +48,19 @@ export class SyncEngine {
   private adapter: VaultFileAdapter;
   private client: GitHubClient;
   private callbacks: SyncEngineCallbacks;
+  private vaultIndex?: VaultFileIndex;
   private isRunning = false;
 
   constructor(
     adapter: VaultFileAdapter,
     client: GitHubClient,
-    callbacks: SyncEngineCallbacks
+    callbacks: SyncEngineCallbacks,
+    vaultIndex?: VaultFileIndex
   ) {
     this.adapter = adapter;
     this.client = client;
     this.callbacks = callbacks;
+    this.vaultIndex = vaultIndex;
   }
 
   get running(): boolean {
@@ -87,7 +91,8 @@ export class SyncEngine {
       const { files: localFiles, skippedLargeFiles } = await scanVaultFiles(
         this.adapter,
         ignore,
-        manifest
+        manifest,
+        this.vaultIndex
       );
 
       this.callbacks.onProgress?.("Fetching remote tree...");
@@ -122,7 +127,8 @@ export class SyncEngine {
         localFiles,
         remoteEntries,
         ignore,
-        mode
+        mode,
+        { deleteLocalOnRemoteDelete: settings.deleteLocalOnRemoteDelete }
       );
 
       const summary: SyncSummary = {
@@ -537,15 +543,14 @@ export class SyncEngine {
       };
       markConfigFlags(path, summary);
     } else {
-      // "both": write remote to original path, save local as conflict copy & push both
-      const conflictPath = buildConflictCopyPath(path, deviceName);
+      // "both": keep local file untouched at original path, save remote as conflict copy & push both
+      const conflictPath = buildConflictCopyPath(path, "remote");
       await ensureParentDirs(this.adapter, conflictPath);
-      await this.adapter.writeBinary(conflictPath, toArrayBuffer(localBytes));
-      const localCopySha = await computeGitBlobSha(localBytes);
+      await this.adapter.writeBinary(conflictPath, toArrayBuffer(remoteBytes));
       const uploadedCopySha = await this.client.createBlob(
         owner,
         repo,
-        localBytes
+        remoteBytes
       );
       treeUpdates.push({
         path: conflictPath,
@@ -555,20 +560,30 @@ export class SyncEngine {
       });
       const copySt = await this.adapter.stat(conflictPath);
       nextFiles[conflictPath] = {
-        gitSha: localCopySha,
-        mtime: copySt?.mtime ?? Date.now(),
-        size: localBytes.byteLength,
-      };
-
-      await ensureParentDirs(this.adapter, path);
-      await this.adapter.writeBinary(path, toArrayBuffer(remoteBytes));
-      const st = await this.adapter.stat(path);
-      nextFiles[path] = {
         gitSha: remoteSha,
-        mtime: st?.mtime ?? Date.now(),
+        mtime: copySt?.mtime ?? Date.now(),
         size: remoteBytes.byteLength,
       };
-      markConfigFlags(path, summary);
+
+      // Push local version to the original path so local changes are preserved
+      const localBlobSha = await this.client.createBlob(
+        owner,
+        repo,
+        localBytes
+      );
+      treeUpdates.push({
+        path,
+        mode: "100644",
+        type: "blob",
+        sha: localBlobSha,
+      });
+      const st = await this.adapter.stat(path);
+      nextFiles[path] = {
+        gitSha: localBlobSha,
+        mtime: st?.mtime ?? Date.now(),
+        size: localBytes.byteLength,
+      };
+      markConfigFlags(conflictPath, summary);
     }
 
     summary.conflictsResolved++;
